@@ -1,5 +1,5 @@
 import {createClient} from '@supabase/supabase-js';
-const response=(code,body)=>({statusCode:code,headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify(body)});
+const response=(code,body)=>({statusCode:code,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Health-Sync-Version':'2026-12-15.2'},body:JSON.stringify(body)});
 function normalize(payload){
  const dayOk=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+"T12:00:00Z"))&&new Date(d+"T12:00:00Z").toISOString().slice(0,10)===d;
  const fields={weight_lb:1500,steps:150000,active_kcal:15000,workout_kcal:15000};
@@ -39,6 +39,8 @@ function normalize(payload){
  return [...rows.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
 export const handler=async(event)=>{
+ // Public, static readiness probe: never returns health data, tokens or configuration.
+ if(event.httpMethod==='GET')return response(200,{status:'online',version:'2026-12-15.2',accepts:'Health Auto Export daily JSON'});
  if(event.httpMethod!=='POST')return response(405,{error:'POST required'});
  const expected=process.env.HEALTH_SYNC_TOKEN;
  const auth=event.headers?.authorization||event.headers?.Authorization||'';
@@ -47,7 +49,7 @@ export const handler=async(event)=>{
  if(Buffer.byteLength(body,'utf8')>4000000)return response(413,{error:'Payload too large; use daily summaries and smaller exports'});
  if(!process.env.SUPABASE_URL||!process.env.SUPABASE_SERVICE_ROLE_KEY||!process.env.HEALTH_USER_ID)return response(503,{error:'Server not configured'});
  let payload;try{payload=JSON.parse(body)}catch{return response(400,{error:'Invalid JSON'})}
- let rows;try{rows=normalize(payload)}catch(error){return response(400,{error:error.message})}
+ let rows;try{rows=normalize(payload)}catch(error){console.warn('health-sync rejected payload format');return response(400,{error:error.message})}
  const supabase=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}});
  // Group by supplied columns to avoid nulling out omitted fields. Updates replace
  // full-day totals rather than adding repeated exports to existing values.
